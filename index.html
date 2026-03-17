@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Gesture City</title>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/examples/js/loaders/OBJLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Gesture City</title>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+
+<style>
+body{
+margin:0;
+overflow:hidden;
+background:black;
+}
+
+#video{
+position:absolute;
+top:10px;
+left:10px;
+width:220px;
+border-radius:10px;
+z-index:10;
+}
+</style>
+</head>
+
+<body>
+
+<video id="video" autoplay playsinline></video>
+
+<script>
+
+// ---------- THREE SCENE ----------
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000814);
+
+const camera = new THREE.PerspectiveCamera(
+75,
+window.innerWidth/window.innerHeight,
+0.1,
+2000
+);
+
+camera.position.set(120,120,120);
+camera.lookAt(0,0,0);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth,window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// lights
+
+const light = new THREE.PointLight(0xffffff,2);
+light.position.set(200,200,200);
+scene.add(light);
+
+scene.add(new THREE.AmbientLight(0xffffff,0.5));
+
+// ground
+
+const ground = new THREE.Mesh(
+new THREE.PlaneGeometry(500,500),
+new THREE.MeshStandardMaterial({color:0x111111})
+);
+
+ground.rotation.x = -Math.PI/2;
+scene.add(ground);
+
+// buildings
+
+const buildings=[];
+
+function createBuilding(x,z){
+
+const h = Math.random()*40+10;
+
+const b = new THREE.Mesh(
+new THREE.BoxGeometry(10,h,10),
+new THREE.MeshStandardMaterial({
+color:0x222222,
+emissive:0x00ffff,
+emissiveIntensity:0.2
+})
+);
+
+b.position.set(x,h/2,z);
+
+scene.add(b);
+
+buildings.push(b);
+
+}
+
+for(let i=0;i<80;i++){
+
+createBuilding(
+(Math.random()-0.5)*400,
+(Math.random()-0.5)*400
+);
+
+}
+
+// ---------- LIGHTNING ----------
+
+function lightning(x,z){
+
+const bolt = new THREE.Mesh(
+new THREE.CylinderGeometry(0.3,0.3,60),
+new THREE.MeshBasicMaterial({color:0x00ffff})
+);
+
+bolt.position.set(x,30,z);
+
+scene.add(bolt);
+
+setTimeout(()=>scene.remove(bolt),150);
+
+}
+
+// ---------- EXPLOSION ----------
+
+function explosion(x,z){
+
+const radius = 40;
+
+const flash = new THREE.PointLight(0xffaa33,5,100);
+flash.position.set(x,10,z);
+scene.add(flash);
+
+setTimeout(()=>scene.remove(flash),200);
+
+const particles=[];
+
+for(let i=0;i<80;i++){
+
+const p = new THREE.Mesh(
+new THREE.SphereGeometry(0.4),
+new THREE.MeshBasicMaterial({color:0xff6600})
+);
+
+p.position.set(x,5,z);
+
+p.velocity={
+x:(Math.random()-0.5)*3,
+y:Math.random()*3,
+z:(Math.random()-0.5)*3
+};
+
+scene.add(p);
+particles.push(p);
+
+}
+
+buildings.forEach((b,index)=>{
+
+const dx=b.position.x-x;
+const dz=b.position.z-z;
+
+const dist=Math.sqrt(dx*dx+dz*dz);
+
+if(dist<radius){
+
+scene.remove(b);
+buildings.splice(index,1);
+
+}
+
+});
+
+let life=0;
+
+function animateExplosion(){
+
+life++;
+
+particles.forEach(p=>{
+
+p.position.x+=p.velocity.x;
+p.position.y+=p.velocity.y;
+p.position.z+=p.velocity.z;
+
+p.velocity.y-=0.08;
+
+});
+
+if(life<30){
+
+requestAnimationFrame(animateExplosion);
+
+}else{
+
+particles.forEach(p=>scene.remove(p));
+
+}
+
+}
+
+animateExplosion();
+
+}
+
+// ---------- ANIMATION ----------
+
+function animate(){
+
+requestAnimationFrame(animate);
+
+scene.rotation.y += 0.0005;
+
+renderer.render(scene,camera);
+
+}
+
+animate();
+
+// ---------- CAMERA ----------
+
+const video=document.getElementById("video");
+
+navigator.mediaDevices.getUserMedia({video:true})
+.then(stream=>{
+video.srcObject=stream;
+video.play();
+detect();
+});
+
+// ---------- HAND TRACKING ----------
+
+const hands=new Hands({
+locateFile:(file)=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+});
+
+hands.setOptions({
+maxNumHands:2,
+modelComplexity:1,
+minDetectionConfidence:0.5,
+minTrackingConfidence:0.5
+});
+
+hands.onResults(results=>{
+
+if(!results.multiHandLandmarks) return;
+
+results.multiHandLandmarks.forEach(hand=>{
+
+const thumb=hand[4];
+const index=hand[8];
+const palm=hand[0];
+
+const dx=thumb.x-index.x;
+const dy=thumb.y-index.y;
+
+const pinch=Math.sqrt(dx*dx+dy*dy);
+
+const x=(palm.x-0.5)*400;
+const z=(palm.y-0.5)*400;
+
+if(pinch<0.05){
+
+lightning(x,z);
+
+}else{
+
+explosion(x,z);
+
+}
+
+});
+
+});
+
+async function detect(){
+
+await hands.send({image:video});
+
+requestAnimationFrame(detect);
+
+}
+
+</script>
+
+</body>
+</html>
+
+const x = (index.x - 0.5) * 200;
+const z = (index.y - 0.5) * 200;
+
+lightning(x,z);
+
+}
+
+const palm = hand[0];
+const middle = hand[12];
+
+if(middle.y < palm.y){
+
+const x = (palm.x - 0.5) * 200;
+const z = (palm.y - 0.5) * 200;
+
+explosion(x,z);
+
+}
+
+});
+
+});
+
+async function detect(){
+
+await hands.send({image:video});
+
+requestAnimationFrame(detect);
+
+}
+
+</script>
+
+</body>
+</html>
